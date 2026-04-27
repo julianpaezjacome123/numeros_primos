@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detector de Números Primos</title>
+    <!-- Usamos Tailwind CSS para no tener que escribir CSS a mano como cavernícolas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Un poco de CSS personalizado para la animación de resultados */
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop-in {
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* Estilos para los lienzos de las partículas */
+        body {
+            background-color: #0f172a; /* Fondo oscuro para que el neón resalte */
+        }
+        #bgCanvas, #fxCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+        }
+        #bgCanvas { z-index: 0; }
+        #fxCanvas { z-index: 50; }
+        .main-app-container {
+            position: relative;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 font-sans text-slate-800 overflow-hidden">
+
+    <!-- Lienzos donde ocurre la magia de las partículas -->
+    <canvas id="bgCanvas"></canvas>
+    <canvas id="fxCanvas"></canvas>
+
+    <div class="bg-white rounded-3xl shadow-[0_0_40px_rgba(0,0,0,0.5)] w-full max-w-lg overflow-hidden border border-slate-100 main-app-container">
+        
+        <!-- Cabecera de la App -->
+        <div class="bg-indigo-600 p-6 text-white text-center">
+            <h1 class="text-3xl font-bold flex items-center justify-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></svg>
+                Detector de Primos
+            </h1>
+            <p class="mt-2 text-indigo-100 text-sm">Descubre si un número es matemáticamente especial o solo uno del montón.</p>
+        </div>
+
+        <!-- Cuerpo / Formulario -->
+        <div class="p-8">
+            <label for="numberInput" class="block text-sm font-semibold text-slate-700 mb-2">Ingresa un número entero positivo:</label>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input 
+                    type="number" 
+                    id="numberInput" 
+                    class="flex-1 px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all text-lg shadow-sm"
+                    placeholder="Ej. 9973"
+                    min="1"
+                    max="9007199254740991"
+                >
+                <button 
+                    onclick="analizarNumero()"
+                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl transition-colors shadow-md flex items-center justify-center gap-2"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    Analizar
+                </button>
+            </div>
+            
+            <p class="text-xs text-slate-500 mt-2">Límite seguro de JS: 9,007,199,254,740,991.</p>
+
+            <!-- Contenedor del Resultado -->
+            <div id="resultContainer" class="mt-8 hidden">
+                <!-- Se inyecta dinámicamente vía JS -->
+            </div>
+
+            <!-- Detalles del algoritmo (para los nerds) -->
+            <div class="mt-8 pt-6 border-t border-slate-100">
+                <h3 class="text-sm font-bold text-slate-700 flex items-center gap-2 cursor-pointer select-none" onclick="toggleDetails()">
+                    <svg id="chevronIcon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="transition-transform"><path d="m9 18 6-6-6-6"/></svg>
+                    ¿Cómo funciona esta brujería?
+                </h3>
+                <div id="algorithmDetails" class="hidden mt-3 text-sm text-slate-600 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <p class="mb-2"><strong>No somos salvajes:</strong> En lugar de dividir tu número por <em>todos</em> los números menores a él (Complejidad O(n)), hacemos esto:</p>
+                    <ul class="list-disc pl-5 space-y-1">
+                        <li>Descartamos números menores a 2 y números pares (excepto el 2).</li>
+                        <li>Descartamos múltiplos de 3.</li>
+                        <li>Iteramos solo hasta la <strong>raíz cuadrada</strong> del número (Complejidad O(√n)). Si no tiene divisores hasta su raíz, no los tiene después.</li>
+                        <li>Usamos la optimización <code>6k ± 1</code>, saltándonos un montón de cálculos inútiles.</li>
+                    </ul>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Lógica JavaScript -->
+    <script>
+        // Función principal que determina si es primo y, si no lo es, devuelve el divisor.
+        // Nos devuelve un objeto: { isPrime: boolean, divisor: number | null }
+        function checkPrimality(num) {
+            // Reglas básicas y aburridas
+            if (num <= 1) return { isPrime: false, divisor: null, reason: "Los números menores o iguales a 1 no se consideran primos por convención matemática." };
+            if (num === 2) return { isPrime: true, divisor: null };
+            if (num === 3) return { isPrime: true, divisor: null };
+
+            // Descartamos los múltiplos de 2 y 3 rapidito
+            if (num % 2 === 0) return { isPrime: false, divisor: 2, reason: `Es divisible por 2 (es un número par).` };
+            if (num % 3 === 0) return { isPrime: false, divisor: 3, reason: `Es divisible por 3.` };
+
+            // Aquí viene lo bueno: comprobamos divisores de la forma 6k ± 1
+            // Solo necesitamos comprobar hasta la raíz cuadrada del número.
+            // ¿Por qué? Porque si N = a * b, al menos uno de los factores (a o b) debe ser menor o igual a √N.
+            let limit = Math.sqrt(num);
+            for (let i = 5; i <= limit; i += 6) {
+                if (num % i === 0) {
+                    return { isPrime: false, divisor: i, reason: `Es divisible por ${i}.` };
+                }
+                if (num % (i + 2) === 0) {
+                    return { isPrime: false, divisor: i + 2, reason: `Es divisible por ${i + 2}.` };
+                }
+            }
+
+            // Si sobrevivió al bucle, ¡tenemos un primo!
+            return { isPrime: true, divisor: null };
+        }
+
+        // Función conectada a la interfaz gráfica
+        function analizarNumero() {
+            const inputEl = document.getElementById('numberInput');
+            const resultContainer = document.getElementById('resultContainer');
+            
+            const numStr = inputEl.value.trim();
+            
+            // Validaciones para que el usuario no rompa la matriz
+            if (numStr === '') {
+                showError("Eh, amigo... necesitas escribir un número primero. No puedo leerte la mente.");
+                return;
+            }
+
+            const num = Number(numStr);
+
+            if (!Number.isInteger(num)) {
+                showError("Solo números enteros, por favor. Los decimales no aplican en la fiesta de los primos.");
+                return;
+            }
+
+            if (num > Number.MAX_SAFE_INTEGER) {
+                showError("¡Tranquilo, vaquero! Ese número es demasiado grande para que JavaScript lo maneje con precisión. Mantente debajo de 9,007,199,254,740,991.");
+                return;
+            }
+
+            // Calculamos el tiempo para fantasmear un poco
+            const startTime = performance.now();
+            const result = checkPrimality(num);
+            const endTime = performance.now();
+            const timeTaken = (endTime - startTime).toFixed(4);
+
+            // Renderizamos el resultado
+            renderResult(num, result, timeTaken);
+        }
+
+        function renderResult(num, result, timeTaken) {
+            const container = document.getElementById('resultContainer');
+            
+            // Forzamos el reinicio de la animación
+            container.classList.remove('hidden', 'animate-pop-in');
+            void container.offsetWidth; // Reflow magic
+            container.classList.add('animate-pop-in');
+
+            // Formatear el número para que se vea bonito con comas
+            const formattedNum = new Intl.NumberFormat('es-CO').format(num);
+
+            if (result.isPrime) {
+                triggerCelebration();
+                // UI para cuando ES primo
+                container.innerHTML = `
+                    <div class="bg-emerald-50 border-2 border-emerald-500 rounded-xl p-5 text-center shadow-sm relative z-20">
+                        <div class="mx-auto w-12 h-12 bg-emerald-100 rounded-full flex items-center justify-center mb-3">
+                            <svg class="text-emerald-600 w-8 h-8" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                        </div>
+                        <h2 class="text-2xl font-black text-emerald-800 mb-1">¡Es Primo!</h2>
+                        <p class="text-emerald-700 text-lg">El número <strong>${formattedNum}</strong> es oficialmente un número primo.</p>
+                        <p class="text-xs text-emerald-600 mt-3 font-mono opacity-75">Calculado en ${timeTaken} ms</p>
+                    </div>
+                `;
+            } else {
+                triggerExplosion();
+                // UI para cuando NO es primo
+                container.innerHTML = `
+                    <div class="bg-rose-50 border-2 border-rose-500 rounded-xl p-5 text-center shadow-sm relative z-20">
+                        <div class="mx-auto w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mb-3">
+                            <svg class="text-rose-600 w-8 h-8" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                        </div>
+                        <h2 class="text-2xl font-black text-rose-800 mb-1">Nah, no es primo.</h2>
+                        <p class="text-rose-700 text-lg">El número <strong>${formattedNum}</strong> no es primo.</p>
+                        <div class="mt-3 inline-block bg-rose-100 text-rose-800 text-sm px-3 py-1 rounded-full font-medium">
+                            Motivo: ${result.reason}
+                        </div>
+                        <p class="text-xs text-rose-600 mt-4 font-mono opacity-75">Calculado en ${timeTaken} ms</p>
+                    </div>
+                `;
+            }
+        }
+
+        // UI para errores de usuario (inputs vacíos, letras, etc)
+        function showError(message) {
+            const container = document.getElementById('resultContainer');
+            container.classList.remove('hidden', 'animate-pop-in');
+            void container.offsetWidth;
+            container.classList.add('animate-pop-in');
+
+            container.innerHTML = `
+                <div class="bg-amber-50 border border-amber-400 rounded-xl p-4 flex gap-3 text-amber-800">
+                    <svg class="flex-shrink-0 w-6 h-6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <p class="text-sm font-medium pt-0.5">${message}</p>
+                </div>
+            `;
+        }
+
+        // Pequeño acordeón para el texto de detalles nerds
+        function toggleDetails() {
+            const details = document.getElementById('algorithmDetails');
+            const icon = document.getElementById('chevronIcon');
+            
+            if (details.classList.contains('hidden')) {
+                details.classList.remove('hidden');
+                icon.style.transform = 'rotate(90deg)';
+            } else {
+                details.classList.add('hidden');
+                icon.style.transform = 'rotate(0deg)';
+            }
+        }
+
+        // Soportar la tecla "Enter" para que sea más cómodo de usar
+        document.getElementById('numberInput').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                analizarNumero();
+            }
+        });
+
+        /* =========================================================================
+           MOTOR DE PARTÍCULAS Y FONDOS NEÓN (PORQUE PODEMOS)
+           ========================================================================= */
+        const bgCanvas = document.getElementById('bgCanvas');
+        const fxCanvas = document.getElementById('fxCanvas');
+        const bgCtx = bgCanvas.getContext('2d');
+        const fxCtx = fxCanvas.getContext('2d');
+
+        let width, height;
+
+        // Mantener los canvas estirados en toda la pantalla
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            bgCanvas.width = width;
+            bgCanvas.height = height;
+            fxCanvas.width = width;
+            fxCanvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- 1. FONDO CON NÚMEROS FLOTANTES ---
+        const bgNumbers = [];
+        const neonColors = ['#c026d3', '#4f46e5', '#06b6d4', '#ec4899'];
+        
+        // Inicializamos los números que deambulan por ahí
+        for (let i = 0; i < 40; i++) {
+            bgNumbers.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                vx: (Math.random() - 0.5) * 0.7, // Velocidad X
+                vy: (Math.random() - 0.5) * 0.7, // Velocidad Y
+                num: Math.floor(Math.random() * 9) + 1,
+                size: Math.random() * 24 + 10,
+                color: neonColors[Math.floor(Math.random() * neonColors.length)],
+                alpha: Math.random() * 0.4 + 0.1
+            });
+        }
+
+        function drawBackground() {
+            bgCtx.clearRect(0, 0, width, height);
+            bgCtx.textAlign = "center";
+            bgCtx.textBaseline = "middle";
+
+            bgNumbers.forEach(p => {
+                p.x += p.vx;
+                p.y += p.vy;
+
+                // Si se salen de la pantalla, que aparezcan del otro lado (Pacman style)
+                if (p.x < -50) p.x = width + 50;
+                if (p.x > width + 50) p.x = -50;
+                if (p.y < -50) p.y = height + 50;
+                if (p.y > height + 50) p.y = -50;
+
+                bgCtx.globalAlpha = p.alpha;
+                bgCtx.fillStyle = p.color;
+                bgCtx.shadowColor = p.color;
+                bgCtx.shadowBlur = 15;
+                bgCtx.font = `bold ${p.size}px monospace`;
+                bgCtx.fillText(p.num, p.x, p.y);
+            });
+            bgCtx.shadowBlur = 0;
+            requestAnimationFrame(drawBackground);
+        }
+        drawBackground();
+
+        // --- 2. EFECTOS DE CELEBRACIÓN Y EXPLOSIÓN ---
+        let fxParticles = [];
+
+        class Particle {
+            constructor(x, y, color, isExplosion) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.isExplosion = isExplosion;
+                
+                const angle = Math.random() * Math.PI * 2;
+                // Las explosiones son violentas, las celebraciones más controladas
+                const speed = isExplosion ? (Math.random() * 12 + 5) : (Math.random() * 8 + 4);
+                
+                this.vx = Math.cos(angle) * speed;
+                // Si es celebración, le damos un empuje hacia arriba (como fuegos artificiales)
+                this.vy = Math.sin(angle) * speed - (isExplosion ? 0 : 5); 
+                
+                this.gravity = isExplosion ? 0.3 : 0.15;
+                this.life = 1.0;
+                this.decay = Math.random() * 0.02 + 0.01;
+                this.size = Math.random() * 6 + 3;
+                
+                // Tipo de figura para la celebración (0: círculo, 1: cuadrado, 2: triángulo)
+                this.shape = Math.floor(Math.random() * 3); 
+                this.rotation = Math.random() * 360;
+                this.rotSpeed = (Math.random() - 0.5) * 10;
+            }
+
+            update() {
+                this.vy += this.gravity;
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= this.decay;
+                this.rotation += this.rotSpeed;
+            }
+
+            draw(ctx) {
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = this.isExplosion ? 25 : 15; // Más brillo para la explosión
+
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation * Math.PI / 180);
+
+                if (this.isExplosion) {
+                    // Sangre/Fuego rojo
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    // Confeti de figuras geométricas
+                    if (this.shape === 0) {
+                        ctx.beginPath();
+                        ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else if (this.shape === 1) {
+                        ctx.fillRect(-this.size/2, -this.size/2, this.size, this.size);
+                    } else {
+                        ctx.beginPath();
+                        ctx.moveTo(0, -this.size);
+                        ctx.lineTo(this.size, this.size);
+                        ctx.lineTo(-this.size, this.size);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                }
+                ctx.restore();
+            }
+        }
+
+        // Se lanza cuando el número ES PRIMO
+        function triggerCelebration() {
+            fxParticles = [];
+            const colors = ['#10b981', '#34d399', '#06b6d4', '#f59e0b', '#8b5cf6', '#ec4899'];
+            // Disparamos figuras desde el centro inferior y los lados
+            for(let i=0; i<150; i++) {
+                fxParticles.push(new Particle(width/2 + (Math.random()-0.5)*300, height, colors[Math.floor(Math.random() * colors.length)], false));
+                fxParticles.push(new Particle(0, height/2 + (Math.random()-0.5)*200, colors[Math.floor(Math.random() * colors.length)], false));
+                fxParticles.push(new Particle(width, height/2 + (Math.random()-0.5)*200, colors[Math.floor(Math.random() * colors.length)], false));
+            }
+        }
+
+        // Se lanza cuando el número NO ES PRIMO
+        function triggerExplosion() {
+            fxParticles = [];
+            const colors = ['#e11d48', '#f43f5e', '#fb7185', '#9f1239', '#ff0000'];
+            // Disparamos la explosión desde el centro aproximado del input
+            for(let i=0; i<200; i++) {
+                fxParticles.push(new Particle(width/2, height/2 - 50, colors[Math.floor(Math.random() * colors.length)], true));
+            }
+        }
+
+        function drawFX() {
+            fxCtx.clearRect(0, 0, width, height);
+            for (let i = fxParticles.length - 1; i >= 0; i--) {
+                const p = fxParticles[i];
+                p.update();
+                p.draw(fxCtx);
+                // Matamos a la partícula si se le acabó la vida para no llenar la RAM de basura
+                if (p.life <= 0) {
+                    fxParticles.splice(i, 1);
+                }
+            }
+            fxCtx.shadowBlur = 0;
+            requestAnimationFrame(drawFX);
+        }
+        drawFX();
+    </script>
+</body>
+</html>
